@@ -105,6 +105,23 @@ class WebSocketManager:
             "timestamp": datetime.now().isoformat()
         })
 
+    def broadcast_sync(self, message: dict):
+        """Synchronous broadcast wrapper for use from non-async threads (e.g., COS bot)"""
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                asyncio.run_coroutine_threadsafe(self.broadcast(message), loop)
+            else:
+                loop.run_until_complete(self.broadcast(message))
+        except RuntimeError:
+            # No event loop available - create a new one
+            try:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                loop.run_until_complete(self.broadcast(message))
+            except Exception as e:
+                logger.error(f"[WS] Sync broadcast error: {e}")
+
     async def broadcast_cycle_complete(self, pair: str, decision: str, confidence: int, agent_scores: dict, master_score: float):
         """Broadcast cycle completion with full decision data"""
         await self.broadcast({
@@ -130,6 +147,7 @@ ws_manager = WebSocketManager()
 swarm_manager = None
 database = None
 config = None
+cos_bot_instance = None
 
 
 def init_api(swarm, db, cfg):
@@ -139,6 +157,13 @@ def init_api(swarm, db, cfg):
     database = db
     config = cfg
     logger.info("[API] Initialized with swarm dependencies")
+
+
+def init_cos(cos_bot):
+    """Initialize COS bot reference for API endpoints"""
+    global cos_bot_instance
+    cos_bot_instance = cos_bot
+    logger.info("[API] COS bot initialized")
 
 
 # ==================== SWARM ENDPOINTS ====================
@@ -893,6 +918,66 @@ async def force_test_trade(request: dict):
     except Exception as e:
         logger.error(f"[TEST] Force trade error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== COS ENDPOINTS ====================
+
+@app.get("/api/cos/status")
+async def get_cos_status():
+    """Returns current COS bot status"""
+    try:
+        if cos_bot_instance:
+            status = cos_bot_instance.get_status()
+            db_status = database.get_cos_status() if database else {}
+            return {**status, "db_stats": db_status}
+        return {"running": False, "error": "COS bot not initialized"}
+    except Exception as e:
+        return {"running": False, "error": str(e)}
+
+
+@app.get("/api/cos/trades")
+async def get_cos_trades(limit: int = 100):
+    """Returns COS trade history"""
+    try:
+        if not database:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        trades = database.get_cos_trades(days=7)
+        return {"trades": trades[:limit], "count": min(len(trades), limit)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        return {"trades": [], "count": 0}
+
+
+@app.get("/api/cos/performance")
+async def get_cos_performance():
+    """Returns COS daily performance"""
+    try:
+        if not database:
+            raise HTTPException(status_code=503, detail="Database not initialized")
+        return database.get_cos_status()
+    except HTTPException:
+        raise
+    except Exception as e:
+        return {}
+
+
+@app.post("/api/cos/pause")
+async def pause_cos():
+    """Pause the COS bot"""
+    if cos_bot_instance:
+        cos_bot_instance.running = False
+        return {"status": "paused"}
+    return {"error": "COS not running"}
+
+
+@app.post("/api/cos/resume")
+async def resume_cos():
+    """Resume the COS bot"""
+    if cos_bot_instance:
+        cos_bot_instance.running = True
+        return {"status": "resumed"}
+    return {"error": "COS not initialized"}
 
 
 # Health check

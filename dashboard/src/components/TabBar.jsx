@@ -1,8 +1,9 @@
-export default function TabBar({ tabs, activeTab, onTabChange, swarm, openTrades }) {
+export default function TabBar({ tabs, activeTab, onTabChange, swarm, openTrades, cosStatus }) {
   const getBadge = (tabId) => {
     if (tabId === 'bots') return swarm?.running ?? 0;
     if (tabId === 'trades') return openTrades?.length ?? 0;
     if (tabId === 'risk') return swarm?.killed ?? 0;
+    if (tabId === 'btcscalper') return cosStatus?.trades_today ?? null;
     return null;
   };
 

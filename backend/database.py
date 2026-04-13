@@ -629,6 +629,48 @@ class Database:
                     r['best_weights'] = json.loads(r['best_weights'])
             return results
 
+    # ==================== COS OPERATIONS ====================
+
+    def get_cos_trades(self, days: int = 1) -> list:
+        """Get COS trades from last N days"""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT * FROM trades
+                WHERE bot_pair LIKE 'COS_%'
+                  AND timestamp_open >= datetime('now', '-' || ? || ' days')
+                  AND status = 'CLOSED'
+                ORDER BY timestamp_open DESC
+            """, (days,))
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_cos_status(self) -> dict:
+        """Get COS performance summary for today"""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT
+                    COUNT(*) as total_trades,
+                    SUM(CASE WHEN pnl_usd > 0 THEN 1 ELSE 0 END) as wins,
+                    SUM(pnl_usd) as total_pnl,
+                    AVG(pnl_usd) as avg_pnl
+                FROM trades
+                WHERE bot_pair LIKE 'COS_%'
+                  AND status = 'CLOSED'
+                  AND date(timestamp_open) = date('now')
+            """)
+            row = cursor.fetchone()
+            if row:
+                result = dict(row)
+                # Handle None values
+                result['total_trades'] = result['total_trades'] or 0
+                result['wins'] = result['wins'] or 0
+                result['total_pnl'] = round(result['total_pnl'] or 0, 2)
+                result['avg_pnl'] = round(result['avg_pnl'] or 0, 2)
+                result['win_rate'] = round(result['wins'] / max(result['total_trades'], 1), 4)
+                return result
+            return {'total_trades': 0, 'wins': 0, 'total_pnl': 0, 'avg_pnl': 0, 'win_rate': 0}
+
     # ==================== REINFORCEMENT LEARNING OPERATIONS ====================
 
     def save_rl_context(self, trade_id: int, context_json: str):

@@ -22,7 +22,10 @@ from learning_loop import LearningLoop
 from reinforcement_learner import ReinforcementLearner
 from paper_trading import PaperTradingEngine
 from backtester import Backtester
-from api_server import app, init_api, ws_manager
+from cos_bot import COSBot
+from cos_analyzer import COSAnalyzer
+from api_server import app, init_api, init_cos, ws_manager
+import api_server
 import uvicorn
 from binance.client import Client
 
@@ -142,6 +145,18 @@ class CryptoSwarm:
         logger.info("[INIT] ✓ Threshold analysis backtester started in background")
         logger.info("[INIT]    Testing BTCUSDT, ETHUSDT, AVAXUSDT at 50%, 55%, 60% confidence")
 
+        # 10. Initialize BTC Scalper (COS)
+        logger.info("[INIT] Initializing BTC Scalper (COS)...")
+        self.cos_bot = COSBot(self.config, self.db, self.client, self.paper_engine, ws_manager)
+        self.cos_analyzer = COSAnalyzer(self.db, self.cos_bot)
+
+        # Initialize COS in API server
+        init_cos(self.cos_bot)
+
+        # Start COS bot
+        self.cos_bot.start()
+        logger.info("[INIT] ✓ BTC Scalper (COS) started")
+
         logger.info("="*80)
         logger.info("✅ ALL SYSTEMS INITIALIZED")
         logger.info("="*80)
@@ -219,6 +234,16 @@ class CryptoSwarm:
         )
         logger.info("[SCHEDULER] ✓ Cross-swarm signal check scheduled (every 1 hour)")
 
+        # COS daily analyzer (runs at 00:30 UTC)
+        self.swarm_manager.scheduler.add_job(
+            self.cos_analyzer.run_daily_analysis,
+            'cron',
+            hour=0,
+            minute=30,
+            id='cos_daily_analysis'
+        )
+        logger.info("[SCHEDULER] ✓ COS daily analyzer scheduled (00:30 UTC)")
+
         logger.info("="*80)
         logger.info("✅ ALL SCHEDULERS ACTIVE")
         logger.info("="*80 + "\n")
@@ -250,6 +275,10 @@ class CryptoSwarm:
         logger.info("\n" + "="*80)
         logger.info("🛑 SHUTTING DOWN SWARM")
         logger.info("="*80)
+
+        if hasattr(self, 'cos_bot') and self.cos_bot:
+            self.cos_bot.stop()
+            logger.info("[SHUTDOWN] COS bot stopped")
 
         if self.swarm_manager:
             self.swarm_manager.shutdown()
@@ -322,6 +351,11 @@ class CryptoSwarm:
         logger.info(f"   • Stop Loss: {self.config.STOP_LOSS_PCT:.1%}")
         logger.info(f"   • Take Profit: {self.config.TAKE_PROFIT_PCT:.1%}")
         logger.info(f"   • Min Signal Confidence: {self.config.MIN_SIGNAL_CONFIDENCE}%")
+        logger.info("")
+        logger.info("🎯 BTC Scalper (COS):")
+        logger.info(f"   • BTC Scalper: ACTIVE (96 candles/day)")
+        logger.info(f"   • COS Capital: ${self.cos_bot.CAPITAL}")
+        logger.info(f"   • COS Dashboard: http://localhost:{self.config.DASHBOARD_PORT} -> BTC SCALPER tab")
         logger.info("")
         logger.info("🔗 Endpoints:")
         logger.info(f"   • API: http://localhost:{self.config.API_PORT}")
