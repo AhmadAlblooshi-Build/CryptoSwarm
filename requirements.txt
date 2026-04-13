@@ -1,0 +1,16 @@
+python-binance
+ccxt
+fastapi
+uvicorn
+websockets
+apscheduler
+pandas
+numpy
+scikit-learn
+python-dotenv
+requests
+sqlalchemy
+aiosqlite
+httpx
+ta
+scipy
